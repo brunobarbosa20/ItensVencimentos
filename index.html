@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#14532d">
+<title>Conferência de Estoque</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 system-ui,sans-serif;background:#f1f5f2;color:#17211b}
+main{max-width:520px;margin:auto;padding:16px 16px 40px}
+h1{font-size:1.25rem;margin:4px 0 12px}
+.card{background:#fff;border:1px solid #d5ded8;border-radius:12px;padding:16px;margin-bottom:12px}
+button,.btn{display:block;width:100%;min-height:52px;border:0;border-radius:10px;background:#15803d;color:#fff;font:600 1rem system-ui;margin-top:10px;padding:14px;text-align:center}
+button.sec,.btn.sec{background:#dfe7e2;color:#17211b}
+button:disabled{opacity:.4}
+.row{display:flex;gap:10px}
+input[type=text],input[type=search]{width:100%;font-size:1rem;padding:12px;border:2px solid #9db3a4;border-radius:10px}
+#qtd{font-size:2rem;text-align:center}
+dl{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+dt{font-size:.75rem;color:#5b6b60}dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.full{grid-column:1/-1}
+.nome{font-size:1.2rem}
+.muted{color:#5b6b60;font-size:.85rem}
+progress{width:100%;accent-color:#15803d}
+.item{display:flex;justify-content:space-between;gap:8px;text-align:left;background:#fff;color:#17211b;border:1px solid #d5ded8;font-weight:400}
+.item b{white-space:nowrap}
+.err{color:#b91c1c}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Conferência de Estoque</h1>
+
+<section id="inicio">
+  <div class="card">
+    <p>Escolha a planilha (.xlsx) com a coluna <b>Fisico</b>.</p>
+    <label class="btn">Abrir planilha<input id="arq" type="file" accept=".xlsx" hidden></label>
+    <button id="continuar" class="sec" hidden></button>
+    <p id="erro" class="err"></p>
+  </div>
+</section>
+
+<section id="item" hidden>
+  <div class="muted" id="pos"></div>
+  <progress id="prog"></progress>
+  <div class="card"><dl id="info"></dl></div>
+  <form id="form" class="card" novalidate>
+    <label for="qtd"><b>Quantidade no físico</b></label>
+    <input id="qtd" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next">
+    <div id="previa" class="muted">&nbsp;</div>
+    <button>Salvar e próximo</button>
+    <div class="row">
+      <button type="button" class="sec" id="ant">‹ Anterior</button>
+      <button type="button" class="sec" id="pular">Pular ›</button>
+    </div>
+  </form>
+  <button class="sec" id="verLista">Ver lista / finalizar</button>
+</section>
+
+<section id="lista" hidden>
+  <div class="card">
+    <b id="resumo"></b>
+    <button id="gerar">Finalizar e gerar planilha</button>
+  </div>
+  <input type="search" id="busca" placeholder="Buscar código, descrição ou lote">
+  <div id="itens"></div>
+  <button class="sec" id="sair">Abrir outra planilha</button>
+</section>
+
+<section id="fim" hidden>
+  <div class="card">
+    <b>Planilha gerada</b>
+    <p id="nomeSaida"></p>
+    <p id="faltam" class="err"></p>
+    <button id="compartilhar">Compartilhar arquivo</button>
+    <button id="baixar" class="sec">Baixar arquivo</button>
+    <p id="aviso" class="muted"></p>
+  </div>
+  <button class="sec" id="voltar">Voltar e corrigir</button>
+</section>
+</main>
+<script src="jszip.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
