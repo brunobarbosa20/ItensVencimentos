@@ -26,6 +26,13 @@ dt{font-size:.75rem;color:#5b6b60}dd{margin:0;font-weight:600;overflow-wrap:anyw
 .nome{font-size:1.2rem}
 .muted{color:#5b6b60;font-size:.85rem}
 progress{width:100%;accent-color:#15803d}
+.calc{border-top:1px solid #d5ded8;margin-top:14px;padding-top:12px}
+.calc .row{align-items:center}
+.calc .row input{flex:1;min-width:0}
+.calc .row button{flex:0 0 auto;width:auto;min-height:48px;margin:0;padding:10px 12px}
+.barricas{list-style:none;padding:0;margin:8px 0;display:grid;gap:6px}
+.barricas li{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.barricas button{width:auto;min-height:40px;margin:0;padding:8px 12px}
 .item{display:flex;justify-content:space-between;gap:8px;text-align:left;background:#fff;color:#17211b;border:1px solid #d5ded8;font-weight:400}
 .item b{white-space:nowrap}
 .err{color:#b91c1c}
@@ -53,6 +60,17 @@ progress{width:100%;accent-color:#15803d}
     <label for="qtd"><b>Quantidade no físico</b></label>
     <input id="qtd" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next">
     <div id="previa" class="muted">&nbsp;</div>
+    <div class="calc">
+      <b>Pesos das barricas</b>
+      <div class="row">
+        <input id="pesoBarrica" type="text" inputmode="decimal" autocomplete="off" placeholder="Peso da barrica" aria-label="Peso da barrica">
+        <button type="button" class="sec" id="adicionarPeso">Adicionar</button>
+      </div>
+      <p id="erroBarricas" class="err" role="alert"></p>
+      <ul id="listaBarricas" class="barricas" aria-label="Pesos adicionados"></ul>
+      <div id="somaBarricas" class="muted"></div>
+      <button type="button" class="sec" id="usarSoma">Usar soma na quantidade</button>
+    </div>
     <button>Salvar e próximo</button>
     <div class="row">
       <button type="button" class="sec" id="ant">‹ Anterior</button>

@@ -101,6 +101,7 @@ function abrirItem(p) {
   }));
   const atual = est.valores[it.n];
   $('qtd').value = atual === undefined ? '' : String(atual).replace('.', ',');
+  atualizarBarricas();
   previa();
   $('ant').disabled = p === 0;
   tela('item');
@@ -109,6 +110,32 @@ function abrirItem(p) {
 function previa() {
   const v = interpretar($('qtd').value);
   $('previa').textContent = v === null ? ' ' : Number.isNaN(v) ? 'Número inválido' : 'Será gravado: ' + num(v);
+}
+function pesosDoItem() {
+  if (!est.pesos) est.pesos = {};
+  const linha = plan.itens[est.pos].n;
+  return est.pesos[linha] || (est.pesos[linha] = []);
+}
+function atualizarBarricas() {
+  const pesos = pesosDoItem();
+  $('listaBarricas').replaceChildren(...pesos.map((peso, i) => {
+    const item = el('li', '');
+    item.append(el('span', `Barrica ${i + 1}: ${num(peso)}`));
+    const remover = el('button', 'Remover', 'sec');
+    remover.type = 'button';
+    remover.setAttribute('aria-label', `Remover peso da barrica ${i + 1}`);
+    remover.onclick = () => {
+      pesos.splice(i, 1);
+      if (!pesos.length) delete est.pesos[plan.itens[est.pos].n];
+      salvar();
+      atualizarBarricas();
+    };
+    item.append(remover);
+    return item;
+  }));
+  const total = pesos.reduce((soma, peso) => soma + peso, 0);
+  $('somaBarricas').textContent = `Soma: ${num(total)}`;
+  $('usarSoma').disabled = !pesos.length;
 }
 // grava o que está digitado; retorna false se for inválido
 function gravar() {
@@ -198,6 +225,30 @@ $('arq').onchange = async e => {
 };
 $('continuar').onclick = () => carregar(salvo()).catch(err => $('erro').textContent = err.message);
 $('qtd').oninput = previa;
+$('adicionarPeso').onclick = () => {
+  const peso = interpretar($('pesoBarrica').value);
+  if (peso === null || Number.isNaN(peso)) {
+    $('erroBarricas').textContent = 'Informe um peso válido.';
+    $('pesoBarrica').focus();
+    return;
+  }
+  pesosDoItem().push(peso);
+  $('pesoBarrica').value = '';
+  $('erroBarricas').textContent = '';
+  salvar();
+  atualizarBarricas();
+  $('pesoBarrica').focus();
+};
+$('pesoBarrica').oninput = () => { $('erroBarricas').textContent = ''; };
+$('pesoBarrica').onkeydown = e => {
+  if (e.key === 'Enter') { e.preventDefault(); $('adicionarPeso').click(); }
+};
+$('usarSoma').onclick = () => {
+  const total = pesosDoItem().reduce((soma, peso) => soma + peso, 0);
+  $('qtd').value = num(total);
+  previa();
+  $('qtd').focus();
+};
 $('form').onsubmit = e => { e.preventDefault(); if (gravar()) avancar(); };
 $('ant').onclick = () => { if (gravar()) abrirItem(est.pos - 1); };
 $('pular').onclick = avancar;
