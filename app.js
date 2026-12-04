@@ -2,12 +2,42 @@ const $ = id => document.getElementById(id);
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const CHAVE = 'conferencia-v1';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-let est = null;   // {nome, b64, valores:{linha:numero}, pos}
+const NAO_ENCONTRADO = 'Não encontrado';
+let est = null;   // {nome, b64, valores:{linha:numero|string}, pesos, pos}
 let plan = null;  // {zip, caminho, doc, cab, colFisico, itens}
 let saida = null;
 
 const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
-const num = n => n.toLocaleString('pt-BR', { maximumFractionDigits: 6 });
+function decimal(valor) {
+  const texto = String(valor);
+  const exp = texto.match(/^(\d+)(?:\.(\d*))?[eE]([+-]?\d+)$/);
+  if (!exp) return texto;
+  const digitos = exp[1] + (exp[2] || '');
+  const pos = exp[1].length + Number(exp[3]);
+  if (pos <= 0) return '0.' + '0'.repeat(-pos) + digitos;
+  if (pos >= digitos.length) return digitos + '0'.repeat(pos - digitos.length);
+  return digitos.slice(0, pos) + '.' + digitos.slice(pos);
+}
+const num = valor => {
+  const [inteiro, fracao] = decimal(valor).split('.');
+  return inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (fracao ? ',' + fracao : '');
+};
+function somarInteiros(a, b) {
+  let i = a.length - 1, j = b.length - 1, vaiUm = 0, resultado = '';
+  while (i >= 0 || j >= 0 || vaiUm) {
+    const soma = (i >= 0 ? Number(a[i--]) : 0) + (j >= 0 ? Number(b[j--]) : 0) + vaiUm;
+    resultado = String(soma % 10) + resultado;
+    vaiUm = Math.floor(soma / 10);
+  }
+  return resultado;
+}
+function somarDecimais(valores) {
+  const partes = valores.map(valor => decimal(valor).split('.'));
+  const escala = Math.max(0, ...partes.map(([, fracao = '']) => fracao.length));
+  const parcelas = partes.map(([inteiro, fracao = '']) => (inteiro + fracao.padEnd(escala, '0')).replace(/^0+(?=\d)/, ''));
+  const total = parcelas.reduce(somarInteiros, '0').padStart(escala + 1, '0');
+  return escala ? total.slice(0, -escala) + '.' + total.slice(-escala) : total;
+}
 const tags = (el, t) => [...el.getElementsByTagNameNS(NS, t)];
 const colDe = ref => ref.replace(/\d+/g, '');
 const colNum = c => [...c].reduce((a, l) => a * 26 + l.charCodeAt(0) - 64, 0);
@@ -74,7 +104,7 @@ function interpretar(txt) {
   let s = txt.replace(/\s/g, '');
   if (!s) return null;
   if (/^([1-9]\d{0,2})(\.\d{3})+(,\d+)?$/.test(s) || /^\d+,\d+$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
-  return /^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+  return /^\d+(\.\d+)?$/.test(s) ? s : NaN;
 }
 
 const salvar = () => {
@@ -100,12 +130,14 @@ function abrirItem(p) {
     return d;
   }));
   const atual = est.valores[it.n];
-  $('qtd').value = atual === undefined ? '' : String(atual).replace('.', ',');
+  $('naoEncontrado').checked = atual === NAO_ENCONTRADO;
+  $('entradaQuantidade').hidden = $('naoEncontrado').checked;
+  $('qtd').value = atual === undefined || atual === NAO_ENCONTRADO ? '' : num(atual);
   atualizarBarricas();
   previa();
   $('ant').disabled = p === 0;
   tela('item');
-  $('qtd').focus();
+  ($('naoEncontrado').checked ? $('naoEncontrado') : $('qtd')).focus();
 }
 function previa() {
   const v = interpretar($('qtd').value);
@@ -133,13 +165,19 @@ function atualizarBarricas() {
     item.append(remover);
     return item;
   }));
-  const total = pesos.reduce((soma, peso) => soma + peso, 0);
+  const total = somarDecimais(pesos);
   $('somaBarricas').textContent = `Soma: ${num(total)}`;
   $('usarSoma').disabled = !pesos.length;
 }
 // grava o que está digitado; retorna false se for inválido
 function gravar() {
-  const v = interpretar($('qtd').value), n = plan.itens[est.pos].n;
+  const n = plan.itens[est.pos].n;
+  if ($('naoEncontrado').checked) {
+    est.valores[n] = NAO_ENCONTRADO;
+    salvar();
+    return true;
+  }
+  const v = interpretar($('qtd').value);
   if (Number.isNaN(v)) { previa(); $('qtd').focus(); return false; }
   if (v === null) delete est.valores[n]; else est.valores[n] = v;
   salvar();
@@ -160,7 +198,9 @@ function filtrar() {
     if (q && !norm(texto).includes(q)) return [];
     const [a, b, c] = plan.cab.map(([col]) => it.cel[col]);
     const btn = el('button', '', 'item');
-    btn.append(el('span', `${b} (${a} · lote ${c})`), el('b', it.n in est.valores ? num(est.valores[it.n]) : 'pendente', it.n in est.valores ? '' : 'err'));
+    const valor = est.valores[it.n];
+    const resultado = it.n in est.valores ? (valor === NAO_ENCONTRADO ? NAO_ENCONTRADO : num(valor)) : 'pendente';
+    btn.append(el('span', `${b} (${a} · lote ${c})`), el('b', resultado, it.n in est.valores ? '' : 'err'));
     btn.onclick = () => abrirItem(p);
     return [btn];
   }));
@@ -180,11 +220,20 @@ async function gerarArquivo() {
       c.setAttribute('r', ref);
       row.insertBefore(c, tags(row, 'c').find(x => colNum(colDe(x.getAttribute('r'))) > colNum(col)) || null);
     }
-    c.removeAttribute('t');
     c.replaceChildren();
-    const no = doc.createElementNS(NS, 'v');
-    no.textContent = String(v);
-    c.append(no);
+    if (v === NAO_ENCONTRADO) {
+      c.setAttribute('t', 'inlineStr');
+      const texto = doc.createElementNS(NS, 't');
+      texto.textContent = v;
+      const inline = doc.createElementNS(NS, 'is');
+      inline.append(texto);
+      c.append(inline);
+    } else {
+      c.removeAttribute('t');
+      const no = doc.createElementNS(NS, 'v');
+      no.textContent = String(v);
+      c.append(no);
+    }
   }
   const zip = await JSZip.loadAsync(await plan.zip.generateAsync({ type: 'uint8array' }));
   zip.file(plan.caminho, new XMLSerializer().serializeToString(doc));
@@ -225,6 +274,7 @@ $('arq').onchange = async e => {
 };
 $('continuar').onclick = () => carregar(salvo()).catch(err => $('erro').textContent = err.message);
 $('qtd').oninput = previa;
+$('naoEncontrado').onchange = () => { $('entradaQuantidade').hidden = $('naoEncontrado').checked; };
 $('adicionarPeso').onclick = () => {
   const peso = interpretar($('pesoBarrica').value);
   if (peso === null || Number.isNaN(peso)) {
@@ -244,14 +294,17 @@ $('pesoBarrica').onkeydown = e => {
   if (e.key === 'Enter') { e.preventDefault(); $('adicionarPeso').click(); }
 };
 $('usarSoma').onclick = () => {
-  const total = pesosDoItem().reduce((soma, peso) => soma + peso, 0);
+  const total = somarDecimais(pesosDoItem());
   $('qtd').value = num(total);
   previa();
   $('qtd').focus();
 };
 $('form').onsubmit = e => { e.preventDefault(); if (gravar()) avancar(); };
 $('ant').onclick = () => { if (gravar()) abrirItem(est.pos - 1); };
-$('pular').onclick = avancar;
+$('pular').onclick = () => {
+  if ($('naoEncontrado').checked && !gravar()) return;
+  avancar();
+};
 $('verLista').onclick = () => { if (gravar()) abrirLista(); };
 $('busca').oninput = filtrar;
 $('gerar').onclick = async () => {

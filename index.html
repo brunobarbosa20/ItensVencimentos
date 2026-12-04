@@ -33,6 +33,8 @@ progress{width:100%;accent-color:#15803d}
 .barricas{list-style:none;padding:0;margin:8px 0;display:grid;gap:6px}
 .barricas li{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .barricas button{width:auto;min-height:40px;margin:0;padding:8px 12px}
+.check{display:flex;align-items:center;gap:10px;font-weight:600}
+.check input{width:24px;height:24px;accent-color:#15803d}
 .item{display:flex;justify-content:space-between;gap:8px;text-align:left;background:#fff;color:#17211b;border:1px solid #d5ded8;font-weight:400}
 .item b{white-space:nowrap}
 .err{color:#b91c1c}
@@ -57,19 +59,22 @@ progress{width:100%;accent-color:#15803d}
   <progress id="prog"></progress>
   <div class="card"><dl id="info"></dl></div>
   <form id="form" class="card" novalidate>
-    <label for="qtd"><b>Quantidade no físico</b></label>
-    <input id="qtd" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next">
-    <div id="previa" class="muted">&nbsp;</div>
-    <div class="calc">
-      <b>Pesos das barricas</b>
-      <div class="row">
-        <input id="pesoBarrica" type="text" inputmode="decimal" autocomplete="off" placeholder="Peso da barrica" aria-label="Peso da barrica">
-        <button type="button" class="sec" id="adicionarPeso">Adicionar</button>
+    <label class="check"><input id="naoEncontrado" type="checkbox" aria-controls="entradaQuantidade"> Não encontrei este item</label>
+    <div id="entradaQuantidade">
+      <label for="qtd"><b>Quantidade no físico</b></label>
+      <input id="qtd" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next">
+      <div id="previa" class="muted">&nbsp;</div>
+      <div class="calc">
+        <b>Pesos das barricas</b>
+        <div class="row">
+          <input id="pesoBarrica" type="text" inputmode="decimal" autocomplete="off" placeholder="Peso da barrica" aria-label="Peso da barrica">
+          <button type="button" class="sec" id="adicionarPeso">Adicionar</button>
+        </div>
+        <p id="erroBarricas" class="err" role="alert"></p>
+        <ul id="listaBarricas" class="barricas" aria-label="Pesos adicionados"></ul>
+        <div id="somaBarricas" class="muted"></div>
+        <button type="button" class="sec" id="usarSoma">Usar soma na quantidade</button>
       </div>
-      <p id="erroBarricas" class="err" role="alert"></p>
-      <ul id="listaBarricas" class="barricas" aria-label="Pesos adicionados"></ul>
-      <div id="somaBarricas" class="muted"></div>
-      <button type="button" class="sec" id="usarSoma">Usar soma na quantidade</button>
     </div>
     <button>Salvar e próximo</button>
     <div class="row">
