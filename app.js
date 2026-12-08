@@ -3,9 +3,11 @@ const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const CHAVE = 'conferencia-v1';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const NAO_ENCONTRADO = 'Não encontrado';
+const ENTREGUE_PRODUCAO = 'Entregue a produção';
 let est = null;   // {nome, b64, valores:{linha:numero|string}, pesos, pos}
 let plan = null;  // {zip, caminho, doc, cab, colFisico, itens}
 let saida = null;
+let resultadoCalculadora = null;
 
 const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 function decimal(valor) {
@@ -117,7 +119,16 @@ const preenchidos = () => plan.itens.filter(i => i.n in est.valores).length;
 const el = (tag, txt, cls) => Object.assign(document.createElement(tag), { textContent: txt, className: cls || '' });
 const mostrar = v => v === undefined || v === '' ? '—' : typeof v === 'number' ? num(v) : v;
 
+function definirCalculadoraAberta(aberta) {
+  const painel = $('painelCalc');
+  painel.classList.toggle('is-open', aberta);
+  painel.setAttribute('aria-hidden', String(!aberta));
+  painel.inert = !aberta;
+  $('abrirCalc').setAttribute('aria-expanded', String(aberta));
+}
+
 function abrirItem(p) {
+  definirCalculadoraAberta(false);
   est.pos = p; salvar();
   const it = plan.itens[p];
   $('pos').textContent = `Item ${p + 1} de ${plan.itens.length} · linha ${it.n}${it.grupo ? ' · ' + it.grupo : ''} · ${preenchidos()} preenchidos`;
@@ -131,13 +142,21 @@ function abrirItem(p) {
   }));
   const atual = est.valores[it.n];
   $('naoEncontrado').checked = atual === NAO_ENCONTRADO;
-  $('entradaQuantidade').hidden = $('naoEncontrado').checked;
-  $('qtd').value = atual === undefined || atual === NAO_ENCONTRADO ? '' : num(atual);
+  $('entregueProducao').checked = atual === ENTREGUE_PRODUCAO;
+  const alternativaMarcada = $('naoEncontrado').checked || $('entregueProducao').checked;
+  $('entradaQuantidade').hidden = alternativaMarcada;
+  $('qtd').value = atual === undefined || atual === NAO_ENCONTRADO || atual === ENTREGUE_PRODUCAO ? '' : num(atual);
+  $('expressaoCalc').value = '';
+  $('resultadoCalc').textContent = '';
+  $('erroCalc').textContent = '';
+  $('usarResultado').disabled = true;
+  resultadoCalculadora = null;
   atualizarBarricas();
   previa();
   $('ant').disabled = p === 0;
   tela('item');
-  ($('naoEncontrado').checked ? $('naoEncontrado') : $('qtd')).focus();
+  ($('naoEncontrado').checked ? $('naoEncontrado') :
+    $('entregueProducao').checked ? $('entregueProducao') : $('qtd')).focus();
 }
 function previa() {
   const v = interpretar($('qtd').value);
@@ -168,12 +187,18 @@ function atualizarBarricas() {
   const total = somarDecimais(pesos);
   $('somaBarricas').textContent = `Soma: ${num(total)}`;
   $('usarSoma').disabled = !pesos.length;
+  $('usarSomaResultado').disabled = !pesos.length || resultadoCalculadora === null;
 }
 // grava o que está digitado; retorna false se for inválido
 function gravar() {
   const n = plan.itens[est.pos].n;
   if ($('naoEncontrado').checked) {
     est.valores[n] = NAO_ENCONTRADO;
+    salvar();
+    return true;
+  }
+  if ($('entregueProducao').checked) {
+    est.valores[n] = ENTREGUE_PRODUCAO;
     salvar();
     return true;
   }
@@ -184,7 +209,15 @@ function gravar() {
   return true;
 }
 function avancar() {
-  if (est.pos < plan.itens.length - 1) abrirItem(est.pos + 1); else abrirLista();
+  const proximo = proximoPendente();
+  if (proximo !== null) abrirItem(proximo); else abrirLista();
+}
+function proximoPendente() {
+  for (let i = 1; i < plan.itens.length; i++) {
+    const p = (est.pos + i) % plan.itens.length;
+    if (!(plan.itens[p].n in est.valores)) return p;
+  }
+  return null;
 }
 function abrirLista() {
   $('resumo').textContent = `${preenchidos()} de ${plan.itens.length} itens preenchidos`;
@@ -193,13 +226,21 @@ function abrirLista() {
 }
 function filtrar() {
   const q = norm($('busca').value);
+  const estado = $('filtroEstado').value;
   $('itens').replaceChildren(...plan.itens.flatMap((it, p) => {
     const texto = Object.values(it.cel).join(' ');
     if (q && !norm(texto).includes(q)) return [];
+    const preenchido = it.n in est.valores;
+    const naoEncontrado = est.valores[it.n] === NAO_ENCONTRADO;
+    const entregueProducao = est.valores[it.n] === ENTREGUE_PRODUCAO;
+    if (estado === 'pendentes' && preenchido) return [];
+    if (estado === 'preenchidos' && (!preenchido || naoEncontrado || entregueProducao)) return [];
+    if (estado === 'naoEncontrado' && !naoEncontrado) return [];
+    if (estado === 'entregueProducao' && !entregueProducao) return [];
     const [a, b, c] = plan.cab.map(([col]) => it.cel[col]);
     const btn = el('button', '', 'item');
     const valor = est.valores[it.n];
-    const resultado = it.n in est.valores ? (valor === NAO_ENCONTRADO ? NAO_ENCONTRADO : num(valor)) : 'pendente';
+    const resultado = it.n in est.valores ? (valor === NAO_ENCONTRADO || valor === ENTREGUE_PRODUCAO ? valor : num(valor)) : 'pendente';
     btn.append(el('span', `${b} (${a} · lote ${c})`), el('b', resultado, it.n in est.valores ? '' : 'err'));
     btn.onclick = () => abrirItem(p);
     return [btn];
@@ -221,7 +262,7 @@ async function gerarArquivo() {
       row.insertBefore(c, tags(row, 'c').find(x => colNum(colDe(x.getAttribute('r'))) > colNum(col)) || null);
     }
     c.replaceChildren();
-    if (v === NAO_ENCONTRADO) {
+    if (v === NAO_ENCONTRADO || v === ENTREGUE_PRODUCAO) {
       c.setAttribute('t', 'inlineStr');
       const texto = doc.createElementNS(NS, 't');
       texto.textContent = v;
@@ -242,12 +283,18 @@ async function gerarArquivo() {
   return new File([blob], nome, { type: XLSX });
 }
 
-function baixar() {
+function baixarArquivo(arquivo) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(saida);
-  a.download = saida.name;
+  a.href = URL.createObjectURL(arquivo);
+  a.download = arquivo.name;
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+const baixar = () => baixarArquivo(saida);
+async function compartilharArquivo(arquivo) {
+  if (!navigator.canShare?.({ files: [arquivo] })) return false;
+  await navigator.share({ files: [arquivo], title: arquivo.name });
+  return true;
 }
 
 async function carregar(estado) {
@@ -255,7 +302,12 @@ async function carregar(estado) {
   plan = await lerPlanilha(bytes);
   est = estado; salvar();
   // retoma no item onde parou
-  if (preenchidos() === plan.itens.length) abrirLista(); else abrirItem(est.pos);
+  if (preenchidos() === plan.itens.length) abrirLista();
+  else if (!(plan.itens[est.pos].n in est.valores)) abrirItem(est.pos);
+  else {
+    const proximo = proximoPendente();
+    if (proximo !== null) abrirItem(proximo); else abrirLista();
+  }
 }
 
 $('arq').onchange = async e => {
@@ -273,8 +325,92 @@ $('arq').onchange = async e => {
   } catch (err) { $('erro').textContent = 'Erro ao abrir: ' + err.message; }
 };
 $('continuar').onclick = () => carregar(salvo()).catch(err => $('erro').textContent = err.message);
+$('criarBase').onclick = async () => {
+  const status = $('baseStatus');
+  status.className = 'muted';
+  status.textContent = '';
+  let arquivo;
+  try { arquivo = await criarPlanilhaBase(); }
+  catch (err) {
+    status.className = 'err';
+    status.textContent = 'Erro ao criar a planilha base: ' + err.message;
+    return;
+  }
+  try {
+    if (await compartilharArquivo(arquivo)) {
+      status.textContent = 'Compartilhamento concluído.';
+      return;
+    }
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+  }
+  baixarArquivo(arquivo);
+  status.textContent = 'A planilha foi baixada. Para enviar pelo WhatsApp, anexe o arquivo baixado.';
+};
 $('qtd').oninput = previa;
-$('naoEncontrado').onchange = () => { $('entradaQuantidade').hidden = $('naoEncontrado').checked; };
+$('abrirCalc').onclick = () => {
+  const aberta = $('abrirCalc').getAttribute('aria-expanded') !== 'true';
+  definirCalculadoraAberta(aberta);
+  (aberta ? $('expressaoCalc') : $('qtd')).focus();
+};
+$('painelCalc').onkeydown = e => {
+  if (e.key === 'Escape') {
+    definirCalculadoraAberta(false);
+    $('abrirCalc').focus();
+  }
+};
+$('expressaoCalc').oninput = () => {
+  resultadoCalculadora = null;
+  $('resultadoCalc').textContent = '';
+  $('erroCalc').textContent = '';
+  $('usarResultado').disabled = true;
+  $('usarSomaResultado').disabled = true;
+};
+$('expressaoCalc').onkeydown = e => {
+  if (e.key === 'Enter') { e.preventDefault(); $('teclasCalc').querySelector('[data-acao="calcular"]').click(); }
+};
+$('teclasCalc').onclick = e => {
+  const botao = e.target.closest('button');
+  if (!botao) return;
+  const expressao = $('expressaoCalc');
+  if (botao.dataset.acao === 'calcular') {
+    try {
+      resultadoCalculadora = String(calcularExpressao(expressao.value));
+      $('resultadoCalc').textContent = 'Resultado: ' + num(resultadoCalculadora);
+      $('erroCalc').textContent = '';
+      $('usarResultado').disabled = false;
+      $('usarSomaResultado').disabled = !pesosDoItem().length;
+    } catch (err) {
+      if (!(err instanceof SyntaxError) && !(err instanceof RangeError)) throw err;
+      resultadoCalculadora = null;
+      $('resultadoCalc').textContent = '';
+      $('erroCalc').textContent = err.message;
+      $('usarResultado').disabled = true;
+      $('usarSomaResultado').disabled = true;
+    }
+    return;
+  }
+  if (botao.dataset.acao === 'limpar') expressao.value = '';
+  else if (botao.dataset.acao === 'apagar') expressao.value = expressao.value.slice(0, -1);
+  else if (botao.dataset.valor) expressao.value += botao.dataset.valor;
+  expressao.dispatchEvent(new Event('input', { bubbles: true }));
+  expressao.focus();
+};
+$('usarResultado').onclick = () => {
+  if (resultadoCalculadora === null) return;
+  $('qtd').value = num(resultadoCalculadora);
+  previa();
+  definirCalculadoraAberta(false);
+  $('qtd').focus();
+};
+$('naoEncontrado').onchange = () => {
+  if ($('naoEncontrado').checked) $('entregueProducao').checked = false;
+  $('entradaQuantidade').hidden = $('naoEncontrado').checked || $('entregueProducao').checked;
+};
+$('entregueProducao').onchange = () => {
+  if ($('entregueProducao').checked) $('naoEncontrado').checked = false;
+  $('entradaQuantidade').hidden = $('naoEncontrado').checked || $('entregueProducao').checked;
+};
 $('adicionarPeso').onclick = () => {
   const peso = interpretar($('pesoBarrica').value);
   if (peso === null || Number.isNaN(peso)) {
@@ -299,14 +435,20 @@ $('usarSoma').onclick = () => {
   previa();
   $('qtd').focus();
 };
+$('usarSomaResultado').onclick = () => {
+  if (resultadoCalculadora === null || !pesosDoItem().length) return;
+  const total = somarDecimais([...pesosDoItem(), resultadoCalculadora]);
+  $('qtd').value = num(total);
+  previa();
+  definirCalculadoraAberta(false);
+  $('qtd').focus();
+};
 $('form').onsubmit = e => { e.preventDefault(); if (gravar()) avancar(); };
 $('ant').onclick = () => { if (gravar()) abrirItem(est.pos - 1); };
-$('pular').onclick = () => {
-  if ($('naoEncontrado').checked && !gravar()) return;
-  avancar();
-};
+$('pular').onclick = () => avancar();
 $('verLista').onclick = () => { if (gravar()) abrirLista(); };
 $('busca').oninput = filtrar;
+$('filtroEstado').onchange = filtrar;
 $('gerar').onclick = async () => {
   saida = await gerarArquivo();
   const falta = plan.itens.length - preenchidos();
@@ -317,13 +459,12 @@ $('gerar').onclick = async () => {
 };
 $('compartilhar').onclick = async () => {
   try {
-    if (!navigator.canShare?.({ files: [saida] })) throw new Error('sem suporte');
-    await navigator.share({ files: [saida], title: saida.name });
+    if (await compartilharArquivo(saida)) return;
   } catch (err) {
     if (err.name === 'AbortError') return;
-    baixar();
-    $('aviso').textContent = 'Este navegador não permite compartilhar Excel direto. O arquivo foi baixado: abra a pasta Downloads e compartilhe por lá (WhatsApp, e-mail etc.).';
   }
+  baixar();
+  $('aviso').textContent = 'Este navegador não permite compartilhar Excel direto. O arquivo foi baixado: abra a pasta Downloads e compartilhe por lá (WhatsApp, e-mail etc.).';
 };
 $('baixar').onclick = baixar;
 $('voltar').onclick = abrirLista;
