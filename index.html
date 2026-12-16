@@ -108,7 +108,7 @@ progress{width:100%;accent-color:#15803d}
       <label class="check"><input id="entregueProducao" type="checkbox" aria-controls="entradaQuantidade"> Entregue a produção</label>
     </div>
     <div id="entradaQuantidade">
-      <label for="qtd"><b>Quantidade no físico</b></label>
+      <label for="qtd"><b id="rotuloQuantidadeLabel">Quantidade no físico</b></label>
       <div class="quantidade-campo">
         <input id="qtd" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next">
         <button type="button" class="sec calc-trigger" id="abrirCalc" aria-label="Abrir calculadora" aria-controls="painelCalc" aria-expanded="false">
@@ -119,6 +119,11 @@ progress{width:100%;accent-color:#15803d}
         </button>
       </div>
       <div id="previa" class="muted">&nbsp;</div>
+      <div id="campoExcedente" hidden>
+        <label for="excedente"><b>Excedente do rótulo</b> <span class="muted">(opcional)</span></label>
+        <input id="excedente" type="text" inputmode="numeric" autocomplete="off" placeholder="0">
+        <div class="muted">Será somado à contagem para preencher o físico.</div>
+      </div>
       <div id="painelCalc" class="calc-panel" aria-hidden="true" inert>
         <label for="expressaoCalc" class="muted">Expressão</label>
         <input id="expressaoCalc" type="text" inputmode="text" autocomplete="off" aria-label="Expressão da calculadora">

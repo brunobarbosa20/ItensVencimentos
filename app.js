@@ -169,8 +169,12 @@ function abrirItem(p) {
   const alternativaMarcada = $('naoEncontrado').checked || $('entregueProducao').checked;
   $('entradaQuantidade').hidden = alternativaMarcada;
   $('qtd').inputMode = rotulo ? 'numeric' : 'decimal';
-  $('qtd').value = atual === undefined || atual === NAO_ENCONTRADO || atual === ENTREGUE_PRODUCAO
-    ? '' : rotulo ? String(atual) : num(atual);
+  $('rotuloQuantidadeLabel').textContent = rotulo ? 'Quantidade contada' : 'Quantidade no físico';
+  $('campoExcedente').hidden = !rotulo;
+  const quantidadeAtual = rotulo ? est.contagensRotulo?.[it.n] : atual;
+  $('qtd').value = quantidadeAtual === undefined || quantidadeAtual === NAO_ENCONTRADO || quantidadeAtual === ENTREGUE_PRODUCAO
+    ? '' : rotulo ? String(quantidadeAtual) : num(quantidadeAtual);
+  $('excedente').value = rotulo ? est.excedentes?.[it.n] || '' : '';
   $('vencimento').value = rotulo ? '' : est.vencimentos?.[it.n] || '';
   $('expressaoCalc').value = '';
   $('resultadoCalc').textContent = '';
@@ -186,9 +190,23 @@ function abrirItem(p) {
 }
 function previa() {
   const rotulo = est?.tipo === 'rotulo';
-  const v = rotulo ? interpretarInteiro($('qtd').value) : interpretar($('qtd').value);
+  if (rotulo) {
+    const quantidade = interpretarInteiro($('qtd').value);
+    const excedente = interpretarInteiro($('excedente').value);
+    if (Number.isNaN(quantidade) || Number.isNaN(excedente)) {
+      $('previa').textContent = 'Use números inteiros, sem casas decimais.';
+      return;
+    }
+    if (quantidade === null && excedente === null) { $('previa').textContent = ' '; return; }
+    const contagem = quantidade ?? '0';
+    const extra = excedente ?? '0';
+    const total = somarInteiros(contagem, extra);
+    $('previa').textContent = `Total no físico: ${numInteiro(total)} (${numInteiro(contagem)} + ${numInteiro(extra)})`;
+    return;
+  }
+  const v = interpretar($('qtd').value);
   $('previa').textContent = v === null ? ' ' : Number.isNaN(v)
-    ? rotulo ? 'Use um número inteiro, sem casas decimais.' : 'Número inválido'
+    ? 'Número inválido'
     : 'Será gravado: ' + formatarQuantidade(v);
 }
 function pesosDoItem() {
@@ -223,8 +241,24 @@ function gravar() {
   const n = plan.itens[est.pos].n;
   if (est.tipo === 'rotulo') {
     const quantidade = interpretarInteiro($('qtd').value);
-    if (Number.isNaN(quantidade)) { previa(); $('qtd').focus(); return false; }
-    if (quantidade === null) delete est.valores[n]; else est.valores[n] = quantidade;
+    const excedente = interpretarInteiro($('excedente').value);
+    if (Number.isNaN(quantidade) || Number.isNaN(excedente)) {
+      previa();
+      (Number.isNaN(quantidade) ? $('qtd') : $('excedente')).focus();
+      return false;
+    }
+    if (quantidade === null && excedente === null) {
+      delete est.valores[n];
+      delete est.contagensRotulo[n];
+      delete est.excedentes[n];
+    } else {
+      const contagem = quantidade ?? '0';
+      const extra = excedente ?? '0';
+      est.contagensRotulo[n] = contagem;
+      if (excedente === null) delete est.excedentes[n];
+      else est.excedentes[n] = extra;
+      est.valores[n] = somarInteiros(contagem, extra);
+    }
     salvar();
     return true;
   }
@@ -493,6 +527,15 @@ async function carregar(estado) {
   const bytes = Uint8Array.from(atob(estado.b64), c => c.charCodeAt(0));
   plan = await lerPlanilha(bytes);
   estado.vencimentos ||= {};
+  estado.contagensRotulo ||= {};
+  estado.excedentes ||= {};
+  if (estado.tipo === 'rotulo') {
+    for (const item of plan.itens) {
+      if (estado.contagensRotulo[item.n] === undefined && estado.valores[item.n] !== undefined) {
+        estado.contagensRotulo[item.n] = String(estado.valores[item.n]);
+      }
+    }
+  }
   if (plan.colVencimento) {
     for (const item of plan.itens) {
       const valor = item.cel[plan.colVencimento];
@@ -571,6 +614,7 @@ $('criarModeloRotulo').onclick = async () => {
   status.textContent = 'O modelo foi baixado. Para enviar pelo WhatsApp, anexe o arquivo baixado.';
 };
 $('qtd').oninput = previa;
+$('excedente').oninput = previa;
 $('abrirCalc').onclick = () => {
   const aberta = $('abrirCalc').getAttribute('aria-expanded') !== 'true';
   definirCalculadoraAberta(aberta);

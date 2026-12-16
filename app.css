@@ -84,7 +84,8 @@ dd { margin: 0; overflow-wrap: anywhere; font-size: .98rem; font-weight: 650; fo
 .nome { font-size: 1.04rem; line-height: 1.35; }
 .check { display: flex; min-height: 44px; align-items: center; gap: 10px; margin-bottom: 6px; font-weight: 600; }
 .check input { width: 22px; height: 22px; accent-color: var(--primary); }
-#entradaQuantidade > label, #campoVencimento label { display: block; margin-bottom: 7px; font-size: .9rem; }
+#entradaQuantidade > label, #campoVencimento label, #campoExcedente label { display: block; margin-bottom: 7px; font-size: .9rem; }
+#campoExcedente { margin-top: 12px; }
 input[type=text], input[type=search], input[type=date], select {
   width: 100%;
   min-height: 50px;
