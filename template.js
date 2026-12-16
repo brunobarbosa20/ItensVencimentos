@@ -1,6 +1,5 @@
-async function criarPlanilhaBase() {
+async function criarPlanilhaModelo(cabecalhos, nomeArquivo) {
   const zip = new JSZip();
-  const cabecalhos = ['Código', 'Descrição', 'Lote', 'Fisico'];
   const celulas = cabecalhos.map((texto, indice) => {
     const coluna = String.fromCharCode(65 + indice);
     return `<c r="${coluna}1" t="inlineStr"><is><t>${texto}</t></is></c>`;
@@ -27,16 +26,17 @@ async function criarPlanilhaBase() {
 </Relationships>`);
   zip.file('xl/worksheets/sheet1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <dimension ref="A1:D1"/>
+  <dimension ref="A1:E1"/>
   <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
   <cols>
     <col min="1" max="1" width="16" customWidth="1"/>
     <col min="2" max="2" width="40" customWidth="1"/>
     <col min="3" max="3" width="18" customWidth="1"/>
     <col min="4" max="4" width="16" customWidth="1"/>
+    <col min="5" max="5" width="16" customWidth="1"/>
   </cols>
   <sheetData><row r="1">${celulas}</row></sheetData>
-  <autoFilter ref="A1:D1"/>
+  <autoFilter ref="A1:E1"/>
   <pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>
 </worksheet>`);
 
@@ -45,9 +45,18 @@ async function criarPlanilhaBase() {
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     compression: 'DEFLATE'
   });
-  return new File([blob], 'Planilha base para contagem.xlsx', {
+  return new File([blob], nomeArquivo, {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { criarPlanilhaBase };
+const criarPlanilhaBase = () => criarPlanilhaModelo(
+  ['Código', 'Descrição', 'Lote', 'Fisico', 'Vencimento'],
+  'Planilha base para contagem de vencimento.xlsx'
+);
+const criarPlanilhaRotulo = () => criarPlanilhaModelo(
+  ['Nº do item', 'Descrição do item', 'Sistema', 'Fisico', 'Desvio'],
+  'Modelo de contagem de rótulo.xlsx'
+);
+
+if (typeof module !== 'undefined') module.exports = { criarPlanilhaBase, criarPlanilhaRotulo };

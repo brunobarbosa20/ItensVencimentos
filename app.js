@@ -4,10 +4,11 @@ const CHAVE = 'conferencia-v1';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const NAO_ENCONTRADO = 'Não encontrado';
 const ENTREGUE_PRODUCAO = 'Entregue a produção';
-let est = null;   // {nome, b64, valores:{linha:numero|string}, pesos, pos}
-let plan = null;  // {zip, caminho, doc, cab, colFisico, itens}
+let est = null;   // {nome, b64, tipo, valores:{linha:numero|string}, vencimentos:{linha:string}, pesos, pos}
+let plan = null;  // {zip, caminho, doc, cab, colFisico, colVencimento, itens}
 let saida = null;
 let resultadoCalculadora = null;
+let tipoNovaContagem = 'vencimento';
 
 const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 function decimal(valor) {
@@ -24,6 +25,14 @@ const num = valor => {
   const [inteiro, fracao] = decimal(valor).split('.');
   return inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (fracao ? ',' + fracao : '');
 };
+const numInteiro = valor => String(valor).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+function interpretarInteiro(valor) {
+  const texto = String(valor).trim().replace(/\s/g, '');
+  if (!texto) return null;
+  if (/^\d+$/.test(texto)) return texto.replace(/^0+(?=\d)/, '');
+  if (/^\d{1,3}(\.\d{3})+$/.test(texto)) return texto.replace(/\./g, '');
+  return NaN;
+}
 function somarInteiros(a, b) {
   let i = a.length - 1, j = b.length - 1, vaiUm = 0, resultado = '';
   while (i >= 0 || j >= 0 || vaiUm) {
@@ -71,7 +80,7 @@ async function lerPlanilha(bytes) {
       return new Date(Math.round((n - 25569) * 864e5)).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
     return n;
   };
-  for (const aba of tags(wb, 'sheet')) {
+  for (const [indiceAba, aba] of tags(wb, 'sheet').entries()) {
     const rid = aba.getAttribute('r:id');
     const alvo = [...rels.getElementsByTagName('Relationship')].find(r => r.getAttribute('Id') === rid).getAttribute('Target');
     const caminho = alvo.startsWith('/') ? alvo.slice(1) : 'xl/' + alvo;
@@ -84,7 +93,11 @@ async function lerPlanilha(bytes) {
     if (i < 0) continue;
     const cab = Object.entries(linhas[i].cel).filter(([, v]) => v !== '');
     const colFisico = cab.find(([, v]) => norm(v) === 'fisico')[0];
+    const vencimento = cab.find(([, v]) => norm(v) === 'vencimento');
+    const colVencimento = vencimento ? vencimento[0] : null;
     const colCod = (cab.find(([, v]) => norm(v).startsWith('codigo')) || cab[0])[0];
+    const colDescricao = (cab.find(([, v]) => /descri/.test(norm(v))) || [null])[0];
+    const colLote = (cab.find(([, v]) => norm(v) === 'lote') || [null])[0];
     let grupo = '';
     const itens = [];
     for (const l of linhas.slice(i + 1)) {
@@ -96,7 +109,7 @@ async function lerPlanilha(bytes) {
       itens.push({ n: l.n, row: l.row, cel: l.cel, grupo });
     }
     if (!itens.length) throw new Error('Nenhum item encontrado na planilha.');
-    return { zip, caminho, doc, cab, colFisico, itens };
+    return { zip, caminho, doc, indiceAba, cab, colFisico, colVencimento, colCod, colDescricao, colLote, linhaCabecalho: linhas[i].n, itens };
   }
   throw new Error('Não encontrei a coluna "Fisico" na planilha.');
 }
@@ -118,6 +131,7 @@ const tela = id => { ['inicio', 'item', 'lista', 'fim'].forEach(t => $(t).hidden
 const preenchidos = () => plan.itens.filter(i => i.n in est.valores).length;
 const el = (tag, txt, cls) => Object.assign(document.createElement(tag), { textContent: txt, className: cls || '' });
 const mostrar = v => v === undefined || v === '' ? '—' : typeof v === 'number' ? num(v) : v;
+const formatarQuantidade = v => est?.tipo === 'rotulo' ? numInteiro(v) : num(v);
 
 function definirCalculadoraAberta(aberta) {
   const painel = $('painelCalc');
@@ -129,23 +143,35 @@ function definirCalculadoraAberta(aberta) {
 
 function abrirItem(p) {
   definirCalculadoraAberta(false);
+  const rotulo = est.tipo === 'rotulo';
+  $('alternativasVencimento').hidden = rotulo;
+  $('campoVencimento').hidden = rotulo;
+  $('abrirCalc').hidden = rotulo;
+  $('painelCalc').hidden = rotulo;
+  document.querySelector('.calc').hidden = rotulo;
   est.pos = p; salvar();
   const it = plan.itens[p];
   $('pos').textContent = `Item ${p + 1} de ${plan.itens.length} · linha ${it.n}${it.grupo ? ' · ' + it.grupo : ''} · ${preenchidos()} preenchidos`;
   $('prog').max = plan.itens.length; $('prog').value = preenchidos();
-  $('info').replaceChildren(...plan.cab.filter(([c]) => c !== plan.colFisico).map(([c, titulo]) => {
+  const colunasExibidas = rotulo
+    ? plan.cab.filter(([c]) => c !== plan.colFisico && c !== plan.colVencimento)
+    : plan.cab.filter(([c]) => c !== plan.colFisico);
+  $('info').replaceChildren(...colunasExibidas.map(([c, titulo]) => {
     const d = el('div', '', /descri/.test(norm(titulo)) ? 'full' : '');
     // código e lote são identificadores: sem separador de milhar
-    const v = /codigo|lote/.test(norm(titulo)) ? String(it.cel[c] ?? '—') : mostrar(it.cel[c]);
+    const v = c === plan.colCod || /lote/.test(norm(titulo)) ? String(it.cel[c] ?? '—') : mostrar(it.cel[c]);
     d.append(el('dt', titulo), el('dd', v, d.className ? 'nome' : ''));
     return d;
   }));
   const atual = est.valores[it.n];
-  $('naoEncontrado').checked = atual === NAO_ENCONTRADO;
-  $('entregueProducao').checked = atual === ENTREGUE_PRODUCAO;
+  $('naoEncontrado').checked = !rotulo && atual === NAO_ENCONTRADO;
+  $('entregueProducao').checked = !rotulo && atual === ENTREGUE_PRODUCAO;
   const alternativaMarcada = $('naoEncontrado').checked || $('entregueProducao').checked;
   $('entradaQuantidade').hidden = alternativaMarcada;
-  $('qtd').value = atual === undefined || atual === NAO_ENCONTRADO || atual === ENTREGUE_PRODUCAO ? '' : num(atual);
+  $('qtd').inputMode = rotulo ? 'numeric' : 'decimal';
+  $('qtd').value = atual === undefined || atual === NAO_ENCONTRADO || atual === ENTREGUE_PRODUCAO
+    ? '' : rotulo ? String(atual) : num(atual);
+  $('vencimento').value = rotulo ? '' : est.vencimentos?.[it.n] || '';
   $('expressaoCalc').value = '';
   $('resultadoCalc').textContent = '';
   $('erroCalc').textContent = '';
@@ -159,8 +185,11 @@ function abrirItem(p) {
     $('entregueProducao').checked ? $('entregueProducao') : $('qtd')).focus();
 }
 function previa() {
-  const v = interpretar($('qtd').value);
-  $('previa').textContent = v === null ? ' ' : Number.isNaN(v) ? 'Número inválido' : 'Será gravado: ' + num(v);
+  const rotulo = est?.tipo === 'rotulo';
+  const v = rotulo ? interpretarInteiro($('qtd').value) : interpretar($('qtd').value);
+  $('previa').textContent = v === null ? ' ' : Number.isNaN(v)
+    ? rotulo ? 'Use um número inteiro, sem casas decimais.' : 'Número inválido'
+    : 'Será gravado: ' + formatarQuantidade(v);
 }
 function pesosDoItem() {
   if (!est.pesos) est.pesos = {};
@@ -192,6 +221,15 @@ function atualizarBarricas() {
 // grava o que está digitado; retorna false se for inválido
 function gravar() {
   const n = plan.itens[est.pos].n;
+  if (est.tipo === 'rotulo') {
+    const quantidade = interpretarInteiro($('qtd').value);
+    if (Number.isNaN(quantidade)) { previa(); $('qtd').focus(); return false; }
+    if (quantidade === null) delete est.valores[n]; else est.valores[n] = quantidade;
+    salvar();
+    return true;
+  }
+  if (!est.vencimentos) est.vencimentos = {};
+  salvarVencimento(est.vencimentos, n, $('vencimento').value);
   if ($('naoEncontrado').checked) {
     est.valores[n] = NAO_ENCONTRADO;
     salvar();
@@ -221,6 +259,12 @@ function proximoPendente() {
 }
 function abrirLista() {
   $('resumo').textContent = `${preenchidos()} de ${plan.itens.length} itens preenchidos`;
+  for (const valor of ['naoEncontrado', 'entregueProducao']) {
+    const opcao = $('filtroEstado').querySelector(`option[value="${valor}"]`);
+    opcao.hidden = est.tipo === 'rotulo';
+    opcao.disabled = est.tipo === 'rotulo';
+  }
+  if (est.tipo === 'rotulo' && ['naoEncontrado', 'entregueProducao'].includes($('filtroEstado').value)) $('filtroEstado').value = 'todos';
   filtrar();
   tela('lista');
 }
@@ -237,11 +281,13 @@ function filtrar() {
     if (estado === 'preenchidos' && (!preenchido || naoEncontrado || entregueProducao)) return [];
     if (estado === 'naoEncontrado' && !naoEncontrado) return [];
     if (estado === 'entregueProducao' && !entregueProducao) return [];
-    const [a, b, c] = plan.cab.map(([col]) => it.cel[col]);
+    const a = it.cel[plan.colCod] ?? '';
+    const b = plan.colDescricao ? it.cel[plan.colDescricao] ?? '' : '';
+    const c = plan.colLote ? it.cel[plan.colLote] ?? '' : '';
     const btn = el('button', '', 'item');
     const valor = est.valores[it.n];
-    const resultado = it.n in est.valores ? (valor === NAO_ENCONTRADO || valor === ENTREGUE_PRODUCAO ? valor : num(valor)) : 'pendente';
-    btn.append(el('span', `${b} (${a} · lote ${c})`), el('b', resultado, it.n in est.valores ? '' : 'err'));
+    const resultado = it.n in est.valores ? (valor === NAO_ENCONTRADO || valor === ENTREGUE_PRODUCAO ? valor : formatarQuantidade(valor)) : 'pendente';
+    btn.append(el('span', `${b || a}${b && a ? ` (${a})` : ''}${c ? ` · lote ${c}` : ''}`), el('b', resultado, it.n in est.valores ? '' : 'err'));
     btn.onclick = () => abrirItem(p);
     return [btn];
   }));
@@ -249,38 +295,183 @@ function filtrar() {
 
 async function gerarArquivo() {
   const doc = plan.doc.cloneNode(true);
+  for (const view of tags(doc, 'sheetView')) view.setAttribute('tabSelected', '1');
   const col = plan.colFisico;
   const linhas = Object.fromEntries(tags(doc, 'row').map(r => [r.getAttribute('r'), r]));
+  if (est.tipo === 'rotulo' && plan.colVencimento) {
+    for (const row of tags(doc, 'row')) {
+      const referencia = plan.colVencimento + row.getAttribute('r');
+      const celula = tags(row, 'c').find(c => c.getAttribute('r') === referencia);
+      if (celula) row.removeChild(celula);
+    }
+  }
+  let colVencimento = est.tipo === 'rotulo' ? null : plan.colVencimento;
+  if (est.tipo !== 'rotulo') {
+    if (!colVencimento) {
+      colVencimento = proximaColuna(plan.cab.map(([cabecalho]) => cabecalho));
+      plan.colVencimento = colVencimento;
+    }
+    const linhaCabecalho = linhas[plan.linhaCabecalho];
+    let cabecalhoVencimento = tags(linhaCabecalho, 'c').find(x => x.getAttribute('r') === colVencimento + plan.linhaCabecalho);
+    if (!cabecalhoVencimento) {
+      cabecalhoVencimento = doc.createElementNS(NS, 'c');
+      cabecalhoVencimento.setAttribute('r', colVencimento + plan.linhaCabecalho);
+      cabecalhoVencimento.setAttribute('t', 'inlineStr');
+      const inline = doc.createElementNS(NS, 'is');
+      const texto = doc.createElementNS(NS, 't');
+      texto.textContent = 'Vencimento';
+      inline.append(texto);
+      cabecalhoVencimento.append(inline);
+      linhaCabecalho.insertBefore(cabecalhoVencimento, tags(linhaCabecalho, 'c').find(x => colNum(colDe(x.getAttribute('r'))) > colNum(colVencimento)) || null);
+    }
+  }
   for (const it of plan.itens) {
     const row = linhas[it.n], ref = col + it.n;
-    let c = tags(row, 'c').find(x => x.getAttribute('r') === ref);
     const v = est.valores[it.n];
-    if (v === undefined) continue;
-    if (!c) {
-      c = doc.createElementNS(NS, 'c');
-      c.setAttribute('r', ref);
-      row.insertBefore(c, tags(row, 'c').find(x => colNum(colDe(x.getAttribute('r'))) > colNum(col)) || null);
+    if (v !== undefined) {
+      let c = tags(row, 'c').find(x => x.getAttribute('r') === ref);
+      if (!c) {
+        c = doc.createElementNS(NS, 'c');
+        c.setAttribute('r', ref);
+        row.insertBefore(c, tags(row, 'c').find(x => colNum(colDe(x.getAttribute('r'))) > colNum(col)) || null);
+      }
+      c.replaceChildren();
+      if (v === NAO_ENCONTRADO || v === ENTREGUE_PRODUCAO) {
+        c.setAttribute('t', 'inlineStr');
+        const texto = doc.createElementNS(NS, 't');
+        texto.textContent = v;
+        const inline = doc.createElementNS(NS, 'is');
+        inline.append(texto);
+        c.append(inline);
+      } else {
+        c.removeAttribute('t');
+        const no = doc.createElementNS(NS, 'v');
+        no.textContent = String(v);
+        c.append(no);
+      }
     }
-    c.replaceChildren();
-    if (v === NAO_ENCONTRADO || v === ENTREGUE_PRODUCAO) {
-      c.setAttribute('t', 'inlineStr');
-      const texto = doc.createElementNS(NS, 't');
-      texto.textContent = v;
+    if (!colVencimento) continue;
+    const refVencimento = colVencimento + it.n;
+    let celulaVencimento = tags(row, 'c').find(x => x.getAttribute('r') === refVencimento);
+    if (!celulaVencimento) {
+      celulaVencimento = doc.createElementNS(NS, 'c');
+      celulaVencimento.setAttribute('r', refVencimento);
+      row.insertBefore(celulaVencimento, tags(row, 'c').find(x => colNum(colDe(x.getAttribute('r'))) > colNum(colVencimento)) || null);
+    }
+    celulaVencimento.replaceChildren();
+    const vencimento = est.vencimentos?.[it.n];
+    if (vencimento) {
+      celulaVencimento.setAttribute('t', 'inlineStr');
       const inline = doc.createElementNS(NS, 'is');
+      const texto = doc.createElementNS(NS, 't');
+      texto.textContent = vencimento;
       inline.append(texto);
-      c.append(inline);
+      celulaVencimento.append(inline);
     } else {
-      c.removeAttribute('t');
-      const no = doc.createElementNS(NS, 'v');
-      no.textContent = String(v);
-      c.append(no);
+      celulaVencimento.removeAttribute('t');
     }
   }
   const zip = await JSZip.loadAsync(await plan.zip.generateAsync({ type: 'uint8array' }));
   zip.file(plan.caminho, new XMLSerializer().serializeToString(doc));
+  if (est.tipo === 'rotulo') await formatarFisicoInteiro(zip, plan.caminho, plan.colFisico, plan.itens);
+  await invalidarCadeiaCalculo(zip, plan.indiceAba);
   const blob = await zip.generateAsync({ type: 'blob', mimeType: XLSX, compression: 'DEFLATE' });
   const nome = est.nome.replace(/\.xlsx$/i, '') + ' - preenchido.xlsx';
   return new File([blob], nome, { type: XLSX });
+}
+
+async function formatarFisicoInteiro(zip, caminhoPlanilha, colunaFisico, itens) {
+  const arquivoEstilos = zip.file('xl/styles.xml');
+  if (!arquivoEstilos) return;
+  const parse = async arquivo => new DOMParser().parseFromString(await arquivo.async('string'), 'application/xml');
+  const estilos = await parse(arquivoEstilos);
+  const cellXfs = tags(estilos, 'cellXfs')[0];
+  if (!cellXfs) return;
+  const estilosBase = tags(cellXfs, 'xf');
+  const estiloInteiro = new Map();
+  const estiloParaInteiro = indice => {
+    if (estiloInteiro.has(indice)) return estiloInteiro.get(indice);
+    const base = estilosBase[indice];
+    if (!base) return indice;
+    if (Number(base.getAttribute('numFmtId') || 0) === 3) return indice;
+    const novo = base.cloneNode(true);
+    novo.setAttribute('numFmtId', '3');
+    novo.setAttribute('applyNumberFormat', '1');
+    const novoIndice = tags(cellXfs, 'xf').length;
+    cellXfs.appendChild(novo);
+    cellXfs.setAttribute('count', String(novoIndice + 1));
+    estiloInteiro.set(indice, novoIndice);
+    return novoIndice;
+  };
+
+  const doc = await parse(zip.file(caminhoPlanilha));
+  const linhas = Object.fromEntries(tags(doc, 'row').map(linha => [linha.getAttribute('r'), linha]));
+  for (const item of itens) {
+    const linha = linhas[item.n];
+    if (!linha) continue;
+    const ref = colunaFisico + item.n;
+    let celula = tags(linha, 'c').find(c => c.getAttribute('r') === ref);
+    if (!celula) {
+      celula = doc.createElementNS(NS, 'c');
+      celula.setAttribute('r', ref);
+      linha.insertBefore(celula, tags(linha, 'c').find(c => colNum(colDe(c.getAttribute('r'))) > colNum(colunaFisico)) || null);
+    }
+    celula.setAttribute('s', String(estiloParaInteiro(Number(celula.getAttribute('s') || 0))));
+  }
+  zip.file('xl/styles.xml', new XMLSerializer().serializeToString(estilos));
+  zip.file(caminhoPlanilha, new XMLSerializer().serializeToString(doc));
+}
+
+async function invalidarCadeiaCalculo(zip, indiceAba) {
+  const relNs = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const tiposNs = 'http://schemas.openxmlformats.org/package/2006/content-types';
+  const lerXml = async caminho => new DOMParser().parseFromString(await zip.file(caminho).async('string'), 'application/xml');
+  const gravarXml = (caminho, documento) => zip.file(caminho, new XMLSerializer().serializeToString(documento));
+
+  zip.remove('xl/calcChain.xml');
+
+  const rels = await lerXml('xl/_rels/workbook.xml.rels');
+  for (const rel of [...rels.getElementsByTagNameNS(relNs, 'Relationship')]) {
+    if (rel.getAttribute('Type').endsWith('/calcChain')) rel.parentNode.removeChild(rel);
+  }
+  gravarXml('xl/_rels/workbook.xml.rels', rels);
+
+  const tipos = await lerXml('[Content_Types].xml');
+  for (const tipo of [...tipos.getElementsByTagNameNS(tiposNs, 'Override')]) {
+    if (tipo.getAttribute('PartName') === '/xl/calcChain.xml') tipo.parentNode.removeChild(tipo);
+  }
+  gravarXml('[Content_Types].xml', tipos);
+
+  const workbook = await lerXml('xl/workbook.xml');
+  const workbookView = tags(workbook, 'workbookView')[0];
+  const abas = tags(workbook, 'sheet');
+  const indiceAbaAnterior = Number(workbookView?.getAttribute('activeTab') || 0);
+  if (workbookView) workbookView.setAttribute('activeTab', String(indiceAba));
+  if (indiceAbaAnterior !== indiceAba) {
+    const abaAnterior = abas[indiceAbaAnterior];
+    const relId = abaAnterior?.getAttribute('r:id');
+    const relAnterior = [...rels.getElementsByTagNameNS(relNs, 'Relationship')]
+      .find(rel => rel.getAttribute('Id') === relId);
+    if (relAnterior) {
+      const alvo = relAnterior.getAttribute('Target');
+      const caminhoAnterior = alvo.startsWith('/') ? alvo.slice(1) : 'xl/' + alvo;
+      if (zip.file(caminhoAnterior)) {
+        const abaDoc = await lerXml(caminhoAnterior);
+        for (const view of tags(abaDoc, 'sheetView')) view.removeAttribute('tabSelected');
+        gravarXml(caminhoAnterior, abaDoc);
+      }
+    }
+  }
+  let calc = tags(workbook, 'calcPr')[0];
+  if (!calc) {
+    calc = workbook.createElementNS(NS, 'calcPr');
+    const extensoes = tags(workbook, 'extLst')[0];
+    workbook.documentElement.insertBefore(calc, extensoes || null);
+  }
+  calc.setAttribute('calcMode', 'auto');
+  calc.setAttribute('fullCalcOnLoad', '1');
+  calc.setAttribute('forceFullCalc', '1');
+  gravarXml('xl/workbook.xml', workbook);
 }
 
 function baixarArquivo(arquivo) {
@@ -298,8 +489,19 @@ async function compartilharArquivo(arquivo) {
 }
 
 async function carregar(estado) {
+  estado.tipo ||= 'vencimento';
   const bytes = Uint8Array.from(atob(estado.b64), c => c.charCodeAt(0));
   plan = await lerPlanilha(bytes);
+  estado.vencimentos ||= {};
+  if (plan.colVencimento) {
+    for (const item of plan.itens) {
+      const valor = item.cel[plan.colVencimento];
+      const vencimento = normalizarDataVencimento(valor);
+      if (estado.vencimentos[item.n] === undefined && vencimento) {
+        estado.vencimentos[item.n] = vencimento;
+      }
+    }
+  }
   est = estado; salvar();
   // retoma no item onde parou
   if (preenchidos() === plan.itens.length) abrirLista();
@@ -321,8 +523,12 @@ $('arq').onchange = async e => {
     const b = new Uint8Array(await f.arrayBuffer());
     let s = '';
     for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768));
-    await carregar({ nome: f.name, b64: btoa(s), valores: {}, pos: 0 });
+    await carregar({ nome: f.name, b64: btoa(s), tipo: tipoNovaContagem, valores: {}, pos: 0 });
   } catch (err) { $('erro').textContent = 'Erro ao abrir: ' + err.message; }
+};
+$('iniciarRotulo').onclick = () => { tipoNovaContagem = 'rotulo'; $('arq').click(); };
+$('abrirPlanilha').onclick = e => {
+  if (e.target === e.currentTarget) tipoNovaContagem = 'vencimento';
 };
 $('continuar').onclick = () => carregar(salvo()).catch(err => $('erro').textContent = err.message);
 $('criarBase').onclick = async () => {
@@ -346,6 +552,23 @@ $('criarBase').onclick = async () => {
   }
   baixarArquivo(arquivo);
   status.textContent = 'A planilha foi baixada. Para enviar pelo WhatsApp, anexe o arquivo baixado.';
+};
+$('criarModeloRotulo').onclick = async () => {
+  const status = $('baseStatus');
+  status.className = 'muted';
+  status.textContent = '';
+  let arquivo;
+  try { arquivo = await criarPlanilhaRotulo(); }
+  catch (err) {
+    status.className = 'err';
+    status.textContent = 'Erro ao criar o modelo de rótulo: ' + err.message;
+    return;
+  }
+  try {
+    if (await compartilharArquivo(arquivo)) { status.textContent = 'Compartilhamento concluído.'; return; }
+  } catch (err) { if (err.name === 'AbortError') return; }
+  baixarArquivo(arquivo);
+  status.textContent = 'O modelo foi baixado. Para enviar pelo WhatsApp, anexe o arquivo baixado.';
 };
 $('qtd').oninput = previa;
 $('abrirCalc').onclick = () => {

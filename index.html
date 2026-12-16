@@ -19,6 +19,7 @@ button.sec,.btn.sec{background:#dfe7e2;color:#17211b}
 button:disabled{opacity:.4}
 .row{display:flex;gap:10px}
 input[type=text],input[type=search]{width:100%;font-size:1rem;padding:12px;border:2px solid #9db3a4;border-radius:10px}
+input[type=date]{width:100%;font-size:1rem;padding:12px;border:2px solid #9db3a4;border-radius:10px;background:#fff}
 select{width:100%;font-size:1rem;padding:12px;border:2px solid #9db3a4;border-radius:10px;background:#fff;color:#17211b}
 .filtros{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,.55fr);gap:8px;margin:12px 0}
 #qtd{font-size:2rem;text-align:center}
@@ -53,21 +54,48 @@ progress{width:100%;accent-color:#15803d}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){.calc-panel{transition:none}}
 </style>
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
 <main>
-<h1>Conferência de Estoque</h1>
+<header class="app-header">
+  <div class="brand-mark" aria-hidden="true">CE</div>
+  <div>
+    <h1>Conferência de Estoque</h1>
+    <p>Contagem simples, rápida e organizada.</p>
+  </div>
+</header>
 
 <section id="inicio">
-  <div class="card">
-    <p>Escolha a planilha (.xlsx) com a coluna <b>Fisico</b>.</p>
-    <label class="btn">Abrir planilha<input id="arq" type="file" accept=".xlsx" hidden></label>
-    <button id="criarBase" type="button" class="sec">Criar e compartilhar planilha base</button>
-    <p class="muted">No menu de compartilhamento, escolha WhatsApp para enviar a planilha.</p>
+  <div class="section-heading">
+    <span class="eyebrow">NOVA CONTAGEM</span>
+    <h2>O que você vai contar?</h2>
+    <p>Escolha um tipo para abrir a planilha certa.</p>
+  </div>
+  <div class="mode-list">
+    <article class="mode-card">
+      <div class="mode-heading">
+        <span class="mode-icon" aria-hidden="true">01</span>
+        <div><h3>Produtos por vencimento</h3><p>Informe o físico e a data de cada lote.</p></div>
+      </div>
+      <label class="btn" id="abrirPlanilha">Selecionar planilha<input id="arq" type="file" accept=".xlsx" hidden></label>
+      <button id="criarBase" type="button" class="quiet-action">Compartilhar modelo de vencimento</button>
+    </article>
+    <article class="mode-card mode-labels">
+      <div class="mode-heading">
+        <span class="mode-icon" aria-hidden="true">02</span>
+        <div><h3>Rótulos</h3><p>Confira estoque e desvio; informe o físico em unidades inteiras.</p></div>
+      </div>
+      <button id="iniciarRotulo" type="button" class="btn">Iniciar contagem de rótulo</button>
+      <button id="criarModeloRotulo" type="button" class="quiet-action">Compartilhar modelo de rótulo</button>
+    </article>
+  </div>
+  <div class="home-feedback">
     <p id="baseStatus" class="muted" role="status"></p>
     <button id="continuar" class="sec" hidden></button>
     <p id="erro" class="err"></p>
   </div>
+  <p class="home-hint">Os modelos podem ser enviados pelo menu de compartilhamento ou baixados para anexar no WhatsApp.</p>
 </section>
 
 <section id="item" hidden>
@@ -75,8 +103,10 @@ progress{width:100%;accent-color:#15803d}
   <progress id="prog"></progress>
   <div class="card"><dl id="info"></dl></div>
   <form id="form" class="card" novalidate>
-    <label class="check"><input id="naoEncontrado" type="checkbox" aria-controls="entradaQuantidade"> Não encontrei este item</label>
-    <label class="check"><input id="entregueProducao" type="checkbox" aria-controls="entradaQuantidade"> Entregue a produção</label>
+    <div id="alternativasVencimento">
+      <label class="check"><input id="naoEncontrado" type="checkbox" aria-controls="entradaQuantidade"> Não encontrei este item</label>
+      <label class="check"><input id="entregueProducao" type="checkbox" aria-controls="entradaQuantidade"> Entregue a produção</label>
+    </div>
     <div id="entradaQuantidade">
       <label for="qtd"><b>Quantidade no físico</b></label>
       <div class="quantidade-campo">
@@ -131,6 +161,8 @@ progress{width:100%;accent-color:#15803d}
         <button type="button" class="sec" id="usarSomaResultado" disabled>Usar soma das barricas + calculadora</button>
       </div>
     </div>
+    <div id="campoVencimento"><label for="vencimento"><b>Data de vencimento</b></label>
+    <input id="vencimento" type="date"></div>
     <button>Salvar e próximo</button>
     <div class="row">
       <button type="button" class="sec" id="ant">‹ Anterior</button>
@@ -173,6 +205,7 @@ progress{width:100%;accent-color:#15803d}
 </main>
 <script src="jszip.min.js"></script>
 <script src="calculator.js"></script>
+<script src="vencimento.js"></script>
 <script src="template.js"></script>
 <script src="app.js"></script>
 </body>

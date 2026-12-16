@@ -15,5 +15,7 @@ test('gera uma planilha base XLSX com os cabeçalhos reconhecidos pelo app', asy
   assert.match(planilha, /<t>Descrição<\/t>/);
   assert.match(planilha, /<t>Lote<\/t>/);
   assert.match(planilha, /<t>Fisico<\/t>/);
+  assert.match(planilha, /<t>Vencimento<\/t>/);
+  assert.match(planilha, /dimension ref="A1:E1"/);
   assert.doesNotMatch(planilha, /<row r="2"/);
 });
