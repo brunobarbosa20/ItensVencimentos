@@ -33,6 +33,26 @@ function interpretarInteiro(valor) {
   if (/^\d{1,3}(\.\d{3})+$/.test(texto)) return texto.replace(/\./g, '');
   return NaN;
 }
+function subtrairInteiros(a, b) {
+  const primeiro = String(a).replace(/^0+(?=\d)/, '');
+  const segundo = String(b).replace(/^0+(?=\d)/, '');
+  const comparacao = primeiro.length === segundo.length
+    ? primeiro === segundo ? 0 : primeiro < segundo ? -1 : 1
+    : primeiro.length < segundo.length ? -1 : 1;
+  if (!comparacao) return '0';
+  const maior = comparacao > 0 ? primeiro : segundo;
+  const menor = (comparacao > 0 ? segundo : primeiro).padStart(maior.length, '0');
+  let emprestimo = 0, resultado = '';
+  for (let i = maior.length - 1; i >= 0; i--) {
+    let digito = Number(maior[i]) - Number(menor[i]) - emprestimo;
+    emprestimo = digito < 0 ? 1 : 0;
+    if (digito < 0) digito += 10;
+    resultado = String(digito) + resultado;
+  }
+  const diferenca = resultado.replace(/^0+(?=\d)/, '');
+  return comparacao > 0 ? diferenca : '-' + diferenca;
+}
+const numInteiroComSinal = valor => valor.startsWith('-') ? '-' + numInteiro(valor.slice(1)) : numInteiro(valor);
 function somarInteiros(a, b) {
   let i = a.length - 1, j = b.length - 1, vaiUm = 0, resultado = '';
   while (i >= 0 || j >= 0 || vaiUm) {
@@ -98,6 +118,8 @@ async function lerPlanilha(bytes) {
     const colCod = (cab.find(([, v]) => norm(v).startsWith('codigo')) || cab[0])[0];
     const colDescricao = (cab.find(([, v]) => /descri/.test(norm(v))) || [null])[0];
     const colLote = (cab.find(([, v]) => norm(v) === 'lote') || [null])[0];
+    const colSistema = (cab.find(([, v]) => norm(v) === 'sistema') || cab.find(([, v]) => /estoque/.test(norm(v))) || [null])[0];
+    const colDesvio = (cab.find(([, v]) => /desvio/.test(norm(v))) || [null])[0];
     let grupo = '';
     const itens = [];
     for (const l of linhas.slice(i + 1)) {
@@ -109,7 +131,7 @@ async function lerPlanilha(bytes) {
       itens.push({ n: l.n, row: l.row, cel: l.cel, grupo });
     }
     if (!itens.length) throw new Error('Nenhum item encontrado na planilha.');
-    return { zip, caminho, doc, indiceAba, cab, colFisico, colVencimento, colCod, colDescricao, colLote, linhaCabecalho: linhas[i].n, itens };
+    return { zip, caminho, doc, indiceAba, cab, colFisico, colVencimento, colCod, colDescricao, colLote, colSistema, colDesvio, linhaCabecalho: linhas[i].n, itens };
   }
   throw new Error('Não encontrei a coluna "Fisico" na planilha.');
 }
@@ -141,6 +163,28 @@ function definirCalculadoraAberta(aberta) {
   $('abrirCalc').setAttribute('aria-expanded', String(aberta));
 }
 
+function calcularDesvio(total, item) {
+  if (total === undefined || !plan.colSistema) return null;
+  const sistema = interpretarInteiro(item.cel[plan.colSistema]);
+  if (sistema === null || Number.isNaN(sistema)) return null;
+  return subtrairInteiros(String(total), sistema);
+}
+
+function atualizarDesvioRotulo() {
+  const campo = $('desvioAtual');
+  if (!campo || est?.tipo !== 'rotulo') return;
+  const item = plan.itens[est.pos];
+  const quantidade = interpretarInteiro($('qtd').value);
+  const excedente = interpretarInteiro($('excedente').value);
+  if (Number.isNaN(quantidade) || Number.isNaN(excedente) || (quantidade === null && excedente === null)) {
+    campo.textContent = '—';
+    return;
+  }
+  const total = somarInteiros(quantidade ?? '0', excedente ?? '0');
+  const desvio = calcularDesvio(total, item);
+  campo.textContent = desvio === null ? '—' : numInteiroComSinal(desvio);
+}
+
 function abrirItem(p) {
   definirCalculadoraAberta(false);
   const rotulo = est.tipo === 'rotulo';
@@ -159,8 +203,13 @@ function abrirItem(p) {
   $('info').replaceChildren(...colunasExibidas.map(([c, titulo]) => {
     const d = el('div', '', /descri/.test(norm(titulo)) ? 'full' : '');
     // código e lote são identificadores: sem separador de milhar
-    const v = c === plan.colCod || /lote/.test(norm(titulo)) ? String(it.cel[c] ?? '—') : mostrar(it.cel[c]);
-    d.append(el('dt', titulo), el('dd', v, d.className ? 'nome' : ''));
+    const desvioSalvo = rotulo && c === plan.colDesvio ? calcularDesvio(est.valores[it.n], it) : null;
+    const v = rotulo && c === plan.colDesvio
+      ? desvioSalvo === null ? '—' : numInteiroComSinal(desvioSalvo)
+      : c === plan.colCod || /lote/.test(norm(titulo)) ? String(it.cel[c] ?? '—') : mostrar(it.cel[c]);
+    const valor = el('dd', v, d.className ? 'nome' : '');
+    if (rotulo && c === plan.colDesvio) valor.id = 'desvioAtual';
+    d.append(el('dt', titulo), valor);
     return d;
   }));
   const atual = est.valores[it.n];
@@ -195,13 +244,19 @@ function previa() {
     const excedente = interpretarInteiro($('excedente').value);
     if (Number.isNaN(quantidade) || Number.isNaN(excedente)) {
       $('previa').textContent = 'Use números inteiros, sem casas decimais.';
+      atualizarDesvioRotulo();
       return;
     }
-    if (quantidade === null && excedente === null) { $('previa').textContent = ' '; return; }
+    if (quantidade === null && excedente === null) {
+      $('previa').textContent = ' ';
+      atualizarDesvioRotulo();
+      return;
+    }
     const contagem = quantidade ?? '0';
     const extra = excedente ?? '0';
     const total = somarInteiros(contagem, extra);
     $('previa').textContent = `Total no físico: ${numInteiro(total)} (${numInteiro(contagem)} + ${numInteiro(extra)})`;
+    atualizarDesvioRotulo();
     return;
   }
   const v = interpretar($('qtd').value);
@@ -384,6 +439,23 @@ async function gerarArquivo() {
         c.append(no);
       }
     }
+    if (est.tipo === 'rotulo' && v !== undefined && plan.colDesvio) {
+      const desvio = calcularDesvio(v, it);
+      if (desvio !== null) {
+        const refDesvio = plan.colDesvio + it.n;
+        let celulaDesvio = tags(row, 'c').find(x => x.getAttribute('r') === refDesvio);
+        if (!celulaDesvio) {
+          celulaDesvio = doc.createElementNS(NS, 'c');
+          celulaDesvio.setAttribute('r', refDesvio);
+          row.insertBefore(celulaDesvio, tags(row, 'c').find(x => colNum(colDe(x.getAttribute('r'))) > colNum(plan.colDesvio)) || null);
+        }
+        celulaDesvio.replaceChildren();
+        celulaDesvio.removeAttribute('t');
+        const valorDesvio = doc.createElementNS(NS, 'v');
+        valorDesvio.textContent = desvio;
+        celulaDesvio.append(valorDesvio);
+      }
+    }
     if (!colVencimento) continue;
     const refVencimento = colVencimento + it.n;
     let celulaVencimento = tags(row, 'c').find(x => x.getAttribute('r') === refVencimento);
@@ -407,7 +479,10 @@ async function gerarArquivo() {
   }
   const zip = await JSZip.loadAsync(await plan.zip.generateAsync({ type: 'uint8array' }));
   zip.file(plan.caminho, new XMLSerializer().serializeToString(doc));
-  if (est.tipo === 'rotulo') await formatarFisicoInteiro(zip, plan.caminho, plan.colFisico, plan.itens);
+  if (est.tipo === 'rotulo') {
+    await formatarFisicoInteiro(zip, plan.caminho, plan.colFisico, plan.itens);
+    if (plan.colDesvio) await formatarFisicoInteiro(zip, plan.caminho, plan.colDesvio, plan.itens);
+  }
   await invalidarCadeiaCalculo(zip, plan.indiceAba);
   const blob = await zip.generateAsync({ type: 'blob', mimeType: XLSX, compression: 'DEFLATE' });
   const nome = est.nome.replace(/\.xlsx$/i, '') + ' - preenchido.xlsx';
